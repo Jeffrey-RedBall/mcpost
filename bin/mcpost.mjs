@@ -739,7 +739,7 @@ async function warnIfOutdated() {
 
 /** skill symlink 現在指到哪（不存在回 null） */
 // 所有 skill：/mcpost 指向套件根目錄（相容舊版），其餘各自在 skills/<名稱>
-export const SKILL_NAMES = ['mcpost', 'mcslide', 'mcway', 'mcdetail', 'mcview', 'mctool', 'mcfile', 'mcskill', 'mcidea', 'mchelp']
+export const SKILL_NAMES = ['mcpost', 'mcslide', 'mcway', 'mcdetail', 'mcview', 'mctool', 'mcfile', 'mcskill', 'mcidea', 'mcwatch', 'mchelp']
 
 async function cmdCall(argv) {
   let parsed
