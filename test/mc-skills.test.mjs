@@ -16,7 +16,7 @@ import { callMcpTool, parseCallArgs, CALL_ALLOWED } from '../bin/mc-call.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const BIN = join(ROOT, 'bin', 'mcpost.mjs')
-const NAMES = ['mcway', 'mcdetail', 'mcview', 'mctool', 'mcfile', 'mcskill', 'mcidea', 'mchelp']
+const NAMES = ['mcway', 'mcdetail', 'mcview', 'mctool', 'mcfile', 'mcskill', 'mcidea', 'mcwatch', 'mchelp']
 
 test('call：白名單只有唯讀查詢與 collect_skill；發布、建立、改封面都不能從這裡呼叫', async () => {
   for (const t of ['search_notes', 'read_note', 'list_my_notes', 'list_my_ideas', 'search_skills', 'search_entities', 'get_skill', 'get_method', 'get_transcript', 'grow_idea', 'collect_skill', 'save_idea']) assert.ok(CALL_ALLOWED.includes(t), t)
@@ -104,8 +104,13 @@ test('install-skill：在乾淨的 HOME 真的把全部 skill 接起來（Claude
   await new Promise((ok, bad) => execFile('node', [BIN, 'install-skill'], { env: { ...process.env, HOME: home, MCPOST_NO_MAIN: '', MCPOST_NO_UPDATE_CHECK: '1' } }, (e, out, err) => (e ? bad(new Error(err || out)) : ok())))
   for (const root of ['.claude', '.codex']) {
     const names = readdirSync(join(home, root, 'skills')).sort()
-    assert.deepEqual(names, ['mcdetail', 'mcfile', 'mchelp', 'mcidea', 'mcpost', 'mcskill', 'mcslide', 'mctool', 'mcview', 'mcway'], root)
+    assert.deepEqual(names, ['mcdetail', 'mcfile', 'mchelp', 'mcidea', 'mcpost', 'mcskill', 'mcslide', 'mctool', 'mcview', 'mcwatch', 'mcway'], root)
     for (const n of names) assert.ok(lstatSync(join(home, root, 'skills', n)).isSymbolicLink(), `${root}/${n} 要是 symlink`)
     assert.ok(readFileSync(join(home, root, 'skills', 'mchelp', 'SKILL.md'), 'utf8').includes('/mcway'))
   }
+})
+
+test('mcwatch：固定 local 引擎、先查有沒有筆記、送出前先給使用者看、不走 mcpost call', () => {
+  const s = readFileSync(join(ROOT, 'skills', 'mcwatch', 'SKILL.md'), 'utf8')
+  for (const w of ['--engine local --resolution 1024', 'check_only', '使用者說好才送', '不要自己建筆記', 'mcpost call` **不開放**', '只抄不跑', '不要替他裝']) assert.ok(s.includes(w), `mcwatch 缺 ${w}`)
 })
