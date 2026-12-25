@@ -30,6 +30,7 @@ import { parseSize, runShot, SIZES } from './shot.mjs'
 import { unknownFlagMessage } from './flags.mjs'
 import { callMcpTool, parseCallArgs, CALL_ALLOWED } from './mc-call.mjs'
 import { stableSkillRoot, pointsInto } from './skill-link.mjs'
+import { fetchVideoTemplate } from './video-template.mjs'
 
 const API_BASE = process.env.MAKECLASS_API_BASE
   || 'https://asia-east1-makeclass-prod.cloudfunctions.net/api'
@@ -685,6 +686,20 @@ async function cmdUpgrade(argv) {
   console.log('\n✓ 升級完成。接著打 mcpost doctor 確認版本與 skill 捷徑（一般升級捷徑不受影響；換過 Node 版本才要重跑 install-skill）')
 }
 
+async function cmdVideoTemplate(argv) {
+  const args = parseArgsLoose(argv)
+  const name = typeof args.name === 'string' ? args.name : undefined
+  let r
+  try {
+    r = await fetchVideoTemplate({ name, force: !!args.force, log: (s) => console.error(s) })
+  } catch (e) { die(e.message, e.hint) }
+  const fonts = existsSync(join(r.dir, 'fonts'))
+  console.error(r.cached ? `✓ ${r.id} 已經下載過（${r.files} 個檔都驗過），直接用` : `✓ ${r.id} 下載好了（${r.files} 個檔，sha256 都對得上）`)
+  if (!fonts) console.error(`  第一次要下載繁中字型（58 MB，Noto 官方）：node ${join(r.dir, 'setup.mjs')}`)
+  // 最後一行只印資料夾，給 Skill 直接拿來用
+  console.log(r.dir)
+}
+
 async function cmdShot(argv) {
   const args = parseArgsLoose(argv)
   const html = args._[0]
@@ -748,7 +763,7 @@ async function warnIfOutdated() {
 
 /** skill symlink 現在指到哪（不存在回 null） */
 // 所有 skill：/mcpost 指向套件根目錄（相容舊版），其餘各自在 skills/<名稱>
-export const SKILL_NAMES = ['mcpost', 'mcslide', 'mcway', 'mcdetail', 'mcview', 'mctool', 'mcfile', 'mcskill', 'mcidea', 'mcwatch', 'mchelp']
+export const SKILL_NAMES = ['mcpost', 'mcslide', 'mcway', 'mcdetail', 'mcview', 'mctool', 'mcfile', 'mcskill', 'mcidea', 'mcwatch', 'mcvideo', 'mchelp']
 
 async function cmdCall(argv) {
   let parsed
@@ -858,6 +873,8 @@ mcpost — 把開發對話或觀點文直接發到 MakeClass（不需要 clone �
   mcpost call <工具> [JSON]               用權杖呼叫 MakeClass 的唯讀查詢（給 /mcway 等 skill 用）
   mcpost shot <html> [--out x.png] [--size cover|figure|1200x630]
                                           把一頁 HTML 截成封面／插圖 PNG（樣板在套件 templates/）
+  mcpost video-template [--name mcvideo-v1] [--force]
+                                          下載 MakeClass Video 官方範本（逐檔驗 sha256），印出資料夾（/mcvideo 用）
   mcpost doctor                           檢查版本、權杖、skill 指到哪（環境不對時先跑這個）
   mcpost upgrade [--dry-run] [--force]    升級到最新版（等於 npm install -g mcpost@latest）
   mcpost --version                        看自己的版本
@@ -914,6 +931,7 @@ switch (cmd) {
   case 'doctor': await cmdDoctor(); break
   case 'call': await cmdCall(rest); break
   case 'shot': await cmdShot(rest); break
+  case 'video-template': await cmdVideoTemplate(rest); break
   case 'upgrade': await cmdUpgrade(rest); break
   case '--version': case '-v': console.log(localVersion() || '(讀不到版本)'); break
   case '--help': case '-h': case undefined: printHelp(); break
