@@ -29,6 +29,7 @@ import { scanSecrets, maskClients, guardFields } from './guard.mjs'
 import { parseSize, runShot, SIZES } from './shot.mjs'
 import { unknownFlagMessage } from './flags.mjs'
 import { callMcpTool, parseCallArgs, CALL_ALLOWED } from './mc-call.mjs'
+import { stableSkillRoot, pointsInto } from './skill-link.mjs'
 
 const API_BASE = process.env.MAKECLASS_API_BASE
   || 'https://asia-east1-makeclass-prod.cloudfunctions.net/api'
@@ -786,7 +787,8 @@ async function cmdDoctor() {
       const t = skillTarget(root, name)
       if (!t) { console.log(`  ${label.padEnd(12)}/${name.padEnd(8)} ✗ 沒安裝`); missing = true; continue }
       // symlink 指的是套件目錄或它底下 —— 不一致代表指著另一份安裝
-      const ok = t === PKG_DIR || t.startsWith(PKG_DIR + '/')
+      // 兩邊都解析成真實路徑再比：fnm 的 aliases/default 與 node-versions/… 是同一份
+      const ok = pointsInto(t, PKG_DIR)
       console.log(`  ${label.padEnd(12)}/${name.padEnd(8)} ${ok ? '✓' : '⚠️ 指向別處：' + t}`)
       if (!ok) stale = true
     }
@@ -827,15 +829,18 @@ function cmdInstallSkill() {
   const roots = [['.claude', 'Claude Code']]
   if (existsSync(join(homedir(), '.codex'))) roots.push(['.codex', 'Codex'])
 
+  // fnm 安裝時改指 aliases/default，換 Node 預設版本後捷徑不會指到已移除的版本
+  const base = stableSkillRoot(PKG_DIR)
   for (const [root, label] of roots) {
     console.log(`\n${label}：`)
-    linkSkill(root, 'mcpost', PKG_DIR)
-    for (const name of SKILL_NAMES.filter((n) => n !== 'mcpost')) linkSkill(root, name, join(PKG_DIR, 'skills', name))
+    linkSkill(root, 'mcpost', base)
+    for (const name of SKILL_NAMES.filter((n) => n !== 'mcpost')) linkSkill(root, name, join(base, 'skills', name))
   }
   if (roots.length === 1) console.log('\n（沒偵測到 ~/.codex，略過 Codex）')
   console.log('\n驗證：開 Claude Code 或 Codex，輸入 /mchelp 看全部指令')
   console.log('   有問題就跑 `mcpost doctor`')
   console.log('\n⚠️ symlink 指向全域 npm 安裝位置，之後跑 `npm update -g mcpost` 會自動生效。')
+  if (base !== PKG_DIR) console.log('   偵測到 fnm：捷徑指向 fnm 的預設版本。換預設版本後要在新版本再 `npm install -g mcpost` 一次。')
   console.log('   如果是用 npx（沒有全域安裝），symlink 之後可能失效，建議改用 `npm install -g mcpost`。')
 }
 
