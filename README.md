@@ -93,6 +93,20 @@ mcpost install-skill
 
 驗證：重開 Claude Code，輸入 `/mcpost`。
 
+## 盤點電腦裡的 Skill
+
+```bash
+mcpost skills scan --dry-run   # 只列出這台電腦有哪些 Skill，不上傳
+mcpost skills scan             # 列出來、問過你，才上傳到 MakeClass「我的 Skill」（https://makeclass.me/skills）
+```
+
+- 掃 `~/.claude/skills`、`~/.codex/skills`、claude.ai 同步的 Skill 與外掛；外掛商店的快取不算
+- 只上傳名稱、描述、位置種類、GitHub 來源、檔案指紋；**不上傳 SKILL.md 全文和完整路徑**，描述先做機密掃描
+- 專案資料夾裡的 Skill 預設不掃（路徑可能有客戶名），要掃加 `--project`
+- `--github <帳號>`：你的 GitHub 帳號，用來判斷哪些是「自己開發」；沒給就標「不確定」，到網站上自己改
+- `--device <名稱>`：這台電腦叫什麼（預設電腦名稱）。同一台重新掃描會整份換掉
+- 本機會留一份 `~/.makeclass/skills-scan.json`
+
 ## 版本與更新
 
 **看自己的版本**
