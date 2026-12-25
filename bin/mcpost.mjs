@@ -23,6 +23,7 @@ import { homedir } from 'node:os'
 import { join, dirname, resolve as resolvePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline/promises'
+import { spawnSync } from 'node:child_process'
 import { findLocalImages, oversizedImages, uploadImages, rewriteImageUrls, ImageUploadError, IMG_MIME, MAX_IMAGE_BYTES, resolveCoverFile, setCover, resolveAttachFile, attachFiles, findLocalVideos, VIDEO_HINT } from './images.mjs'
 import { installApiFetch, localVersion, latestVersion, isOlder, nudgeIfOutdated, runUpgrade, upgradeArgs, versionTimes, installedAt, versionLines } from './update-check.mjs'
 import { scanSecrets, maskClients, guardFields } from './guard.mjs'
@@ -31,6 +32,7 @@ import { unknownFlagMessage } from './flags.mjs'
 import { callMcpTool, parseCallArgs, CALL_ALLOWED } from './mc-call.mjs'
 import { stableSkillRoot, pointsInto } from './skill-link.mjs'
 import { fetchVideoTemplate } from './video-template.mjs'
+import { collectSkills, trackerOn, defaultDevice, SCOPE_LABEL, ORIGIN_LABEL } from './skills-scan.mjs'
 
 const API_BASE = process.env.MAKECLASS_API_BASE
   || 'https://asia-east1-makeclass-prod.cloudfunctions.net/api'
@@ -700,6 +702,79 @@ async function cmdVideoTemplate(argv) {
   console.log(r.dir)
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// skills scan：盤點這台電腦的 Skill → 列出來給使用者看 → 確認才上傳（MakeClass #1475）
+// 只送名稱、描述、來源、位置種類；不送 SKILL.md 全文、完整路徑。
+// ─────────────────────────────────────────────────────────────────────────
+const SCAN_FILE = join(homedir(), '.makeclass', 'skills-scan.json')
+
+async function cmdSkills(argv) {
+  const [sub, ...rest] = argv
+  if (sub !== 'scan') die(`不認得的子指令：${sub || '（沒給）'}`, '用法：mcpost skills scan [--dry-run] [--yes] [--project] [--device 名稱] [--github 帳號]')
+  const args = parseArgsLoose(rest)
+  const githubUser = typeof args.github === 'string' ? args.github
+    : (spawnSync('git', ['config', '--global', 'github.user'], { encoding: 'utf8' }).stdout || '').trim() || null
+  const device = typeof args.device === 'string' ? args.device.slice(0, 60) : defaultDevice()
+
+  const { items, notes } = collectSkills({ project: !!args.project, githubUser })
+  const payload = {
+    device,
+    mcpostVersion: localVersion() || null,
+    agents: [...new Set(items.map((i) => i.agent))],
+    trackerOn: trackerOn(),
+    usageSource: 'none',
+    items,
+  }
+  // 本機留一份（網頁看不到你的電腦，這份是給你自己對照的）
+  try {
+    mkdirSync(dirname(SCAN_FILE), { recursive: true })
+    writeFileSync(SCAN_FILE, JSON.stringify({ scannedAt: new Date().toISOString(), ...payload }, null, 2))
+  } catch (e) { console.error(`⚠️ 本機紀錄沒寫成（${SCAN_FILE}）：${e.message}——不影響上傳`) }
+
+  // 列出要上傳的內容
+  console.log(`\n這台電腦（${device}）找到 ${items.length} 個 Skill：\n`)
+  const groups = {}
+  for (const it of items) (groups[`${it.agent}｜${SCOPE_LABEL[it.scope] || it.scope}`] ||= []).push(it)
+  for (const [g, list] of Object.entries(groups)) {
+    console.log(`  ${g}（${list.length}）`)
+    for (const it of list) console.log(`    ${it.name}　${ORIGIN_LABEL[it.origin]}　${it.locationLabel || ''}${it.repo ? `　github:${it.repo}` : ''}`)
+  }
+  console.log(`\n會上傳：名稱、描述（前 1,000 字）、位置種類、GitHub 來源、檔案指紋。不會上傳：SKILL.md 全文、完整路徑。`)
+  if (!args.project) console.log('專案資料夾裡的 Skill 沒有掃（路徑可能有客戶名）；要掃就加 --project。')
+  if (!githubUser) console.log('沒有你的 GitHub 帳號，「自己開發」的都會標「不確定」——加 --github <帳號>，或到網站上自己改。')
+  if (notes.secretDropped.length) console.log(`⚠️ 這幾個的描述疑似有金鑰，描述不送：${notes.secretDropped.join('、')}`)
+  if (notes.masked.length) console.log(`已遮掉描述裡的客戶名：${notes.masked.join('、')}`)
+  console.log(`本機紀錄：${SCAN_FILE.replace(homedir(), '~')}`)
+
+  if (args['dry-run']) { console.log('\n（--dry-run：只列出，沒有上傳）'); return }
+  if (!items.length) { console.log('\n沒有東西可以上傳'); return }
+
+  const token = resolveToken(typeof args.token === 'string' ? args.token : null)
+  if (!token) die('找不到 token', '跑 `mcpost token` 設定一次，或 export MAKECLASS_TOKEN=mck_xxx')
+  if (!args.yes) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout })
+    const ans = (await rl.question(`\n上傳這 ${items.length} 個到 MakeClass「我的 Skill」？這台電腦上次上傳的清單會整份換掉 (y/N) `)).trim().toLowerCase()
+    rl.close()
+    if (ans !== 'y' && ans !== 'yes') { console.log('沒有上傳'); return }
+  }
+
+  const r = await fetch(`${API_BASE}/v1/makeclass/skills/inventory`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).catch((e) => die(`連不上 MakeClass：${e.message}`, '網路通了再跑一次；這次沒有上傳任何東西'))
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok || !j.success) {
+    die(`上傳失敗（HTTP ${r.status}）：${j.error || '（伺服器沒說原因）'}`,
+      r.status === 401 ? '權杖無效或已撤銷 → 到 https://makeclass.me/settings/tokens 重新建一支'
+        : r.status === 403 ? '這支權杖沒有「寫入內容」權限 → 建立時要勾 pusher:write'
+          : r.status === 404 ? 'MakeClass 這邊還沒開放，晚點再試' : undefined)
+  }
+  console.log(`\n✓ 已上傳 ${j.data.count} 個 Skill（裝置：${j.data.device}）`)
+  if (j.data.kept) console.log(`  你在網站上手動改過的 ${j.data.kept} 個保留原本的設定`)
+  console.log('  看清單：https://makeclass.me/skills')
+}
+
 async function cmdShot(argv) {
   const args = parseArgsLoose(argv)
   const html = args._[0]
@@ -875,6 +950,8 @@ mcpost — 把開發對話或觀點文直接發到 MakeClass（不需要 clone �
                                           把一頁 HTML 截成封面／插圖 PNG（樣板在套件 templates/）
   mcpost video-template [--name mcvideo-v1] [--force]
                                           下載 MakeClass Video 官方範本（逐檔驗 sha256），印出資料夾（/mcvideo 用）
+  mcpost skills scan [--dry-run] [--yes] [--project] [--device 名稱] [--github 帳號]
+                                          盤點這台電腦的 Claude Code／Codex Skill，確認後上傳到 MakeClass「我的 Skill」
   mcpost doctor                           檢查版本、權杖、skill 指到哪（環境不對時先跑這個）
   mcpost upgrade [--dry-run] [--force]    升級到最新版（等於 npm install -g mcpost@latest）
   mcpost --version                        看自己的版本
@@ -932,6 +1009,7 @@ switch (cmd) {
   case 'call': await cmdCall(rest); break
   case 'shot': await cmdShot(rest); break
   case 'video-template': await cmdVideoTemplate(rest); break
+  case 'skills': await cmdSkills(rest); break
   case 'upgrade': await cmdUpgrade(rest); break
   case '--version': case '-v': console.log(localVersion() || '(讀不到版本)'); break
   case '--help': case '-h': case undefined: printHelp(); break

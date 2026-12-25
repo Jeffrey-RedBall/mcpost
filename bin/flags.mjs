@@ -16,6 +16,7 @@ export const KNOWN = {
   shot: ['out', 'size'],
   upgrade: ['dry-run', 'force'],
   'video-template': ['name', 'force'],
+  skills: ['dry-run', 'yes', 'project', 'device', 'github', 'token'],
   // mcslide（整支一份）
   mcslide: ['title', 'source', 'channel', 'cover', 'attach', 'narration', 'gap', 'pages', 'focus', 'update', 'dry-run', 'no-images', 'token'],
 }
