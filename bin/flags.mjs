@@ -15,6 +15,7 @@ export const KNOWN = {
   call: null,            // JSON 參數裡可能有任何東西，不檢查
   shot: ['out', 'size'],
   upgrade: ['dry-run', 'force'],
+  'video-template': ['name', 'force'],
   // mcslide（整支一份）
   mcslide: ['title', 'source', 'channel', 'cover', 'attach', 'narration', 'gap', 'pages', 'focus', 'update', 'dry-run', 'no-images', 'token'],
 }
