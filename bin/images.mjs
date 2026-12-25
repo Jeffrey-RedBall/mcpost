@@ -38,6 +38,46 @@ export function findLocalImages(markdown, baseDir) {
   return out
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// 正文裡的本機影片（1.11.1）：送出前就擋下，請作者改貼影片網址
+//
+// 為什麼不上傳：站上的文章影片一律用社群連結播放（2026-11-26 拍板）。影片放 MakeClass
+// 自己的儲存空間要付流量費（3 分鐘手機影片給 1,000 人看完約 US$36），社群平台播放是 0。
+// 以前正文寫 `![](./clip.mp4)` 會原封不動送上去，站上留下一個點不開的本機路徑。
+// 圖片語法 ![](…) 與連結語法 [](…) 都抓；已經是網址的不碰。
+// ─────────────────────────────────────────────────────────────────────────
+export const VIDEO_EXTS = ['.mp4', '.mov', '.m4v', '.webm', '.avi', '.mkv']
+export const VIDEO_HINT = [
+  '站上文章的影片用網址播放，不上傳影片檔。請這樣改：',
+  '    1. 把影片上傳到 YouTube（可以設「不公開」，只有拿到連結的人看得到）',
+  '    2. 把那一行換成影片網址，單獨寫成一行，例如：',
+  '       https://youtu.be/xxxxxxxxxxx',
+  '    站上會在那個位置顯示播放器（YouTube、Shorts、X、IG、FB 都可以）。',
+  '    只是要讓讀者下載原檔，改用 --attach <檔案> 掛成附件。',
+].join('\n')
+/** mcslide 用：簡報頁面不會把影片網址變播放器，只是一個可點的連結 */
+export const VIDEO_HINT_SLIDES = [
+  '簡報不上傳影片檔，也不會在頁面裡播放影片。請這樣改：',
+  '    1. 把影片上傳到 YouTube（可以設「不公開」，只有拿到連結的人看得到）',
+  '    2. 在那一頁放影片網址，讀者點了到 YouTube 看',
+  '    只是要讓讀者下載原檔，改用 --attach <檔案> 掛成附件。',
+].join('\n')
+
+/** 找出正文裡指向本機影片檔的 ![](…) 或 [](…)。回傳原路徑清單（去重、照出現順序） */
+export function findLocalVideos(markdown) {
+  const out = []
+  const re = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g
+  let m
+  while ((m = re.exec(String(markdown || '')))) {
+    const raw = m[1]
+    if (/^(https?:|data:|\/\/)/i.test(raw) || out.includes(raw)) continue
+    let path = raw
+    try { path = decodeURI(raw) } catch {}
+    if (VIDEO_EXTS.includes(extname(path.split(/[?#]/)[0]).toLowerCase())) out.push(raw)
+  }
+  return out
+}
+
 /** 送出前就擋太大的圖——不要等草稿建好、傳到一半才失敗 */
 export function oversizedImages(images) {
   return images

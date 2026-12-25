@@ -23,7 +23,7 @@ import { homedir } from 'node:os'
 import { join, dirname, resolve as resolvePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline/promises'
-import { findLocalImages, oversizedImages, uploadImages, rewriteImageUrls, ImageUploadError, IMG_MIME, MAX_IMAGE_BYTES, resolveCoverFile, setCover, resolveAttachFile, attachFiles } from './images.mjs'
+import { findLocalImages, oversizedImages, uploadImages, rewriteImageUrls, ImageUploadError, IMG_MIME, MAX_IMAGE_BYTES, resolveCoverFile, setCover, resolveAttachFile, attachFiles, findLocalVideos, VIDEO_HINT } from './images.mjs'
 import { installApiFetch, localVersion, latestVersion, isOlder, nudgeIfOutdated, runUpgrade, upgradeArgs, versionTimes, installedAt, versionLines } from './update-check.mjs'
 import { scanSecrets, maskClients, guardFields } from './guard.mjs'
 import { parseSize, runShot, SIZES } from './shot.mjs'
@@ -203,6 +203,7 @@ async function cmdDevlog(argv) {
 
   const visibility = fm.visibility === 'public' ? 'public' : 'unlisted'
 
+  videosOrDie(body)
   // 正文裡的本地圖片：路徑相對於 devlog 檔案本身，不是你站在哪個目錄
   const localImages = has('--no-images') ? [] : findLocalImages(body, dirname(resolvePath(file)))
   // 封面：--cover 相對於你站的目錄；front matter 的 cover: 相對於 devlog 檔案
@@ -407,6 +408,12 @@ function splitBodyFrontMatter(raw) {
   return { meta, body: m[2] }
 }
 
+/** 正文有本機影片就在建草稿之前停下來（見 images.mjs 的 findLocalVideos） */
+function videosOrDie(markdown) {
+  const vids = findLocalVideos(markdown)
+  if (vids.length) die(`正文裡有本機影片，站上播不出來：${vids.join('、')}`, VIDEO_HINT)
+}
+
 async function uploadImagesOrDie(images, pushId, token, recoverHint) {
   try {
     return await uploadImages(images, { pushId, token, apiBase: API_BASE })
@@ -561,6 +568,7 @@ async function cmdPost(argv) {
   if (typeof args.subtitle === 'string') args.subtitle = guarded.subtitle
   const take = guarded.take
   const articleBody = guarded.articleBody
+  if (articleBody) videosOrDie(articleBody)
   // 正文裡的相對路徑要相對於「正文那個檔案」，不是相對於你現在站在哪個目錄
   const localImages = articleBody && !args['no-images'] ? findLocalImages(articleBody, bodyDir) : []
   // --cover／--attach 相對於你站的目錄；建草稿之前先檢查，不合格就不建

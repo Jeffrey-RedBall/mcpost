@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs"
 import { resolve, dirname } from "node:path"
 import { homedir } from "node:os"
-import { findLocalImages, oversizedImages, uploadImages, rewriteImageUrls, ImageUploadError, MAX_IMAGE_BYTES, resolveCoverFile, setCover, resolveAttachFile, attachFiles } from "./images.mjs"
+import { findLocalImages, oversizedImages, uploadImages, rewriteImageUrls, ImageUploadError, MAX_IMAGE_BYTES, resolveCoverFile, setCover, resolveAttachFile, attachFiles, findLocalVideos, VIDEO_HINT_SLIDES } from "./images.mjs"
 import { installApiFetch, nudgeIfOutdated, localVersion } from "./update-check.mjs"
 import { unknownFlagMessage } from "./flags.mjs"
 import { resolveNarrationDir, checkNarrationCount, buildNarration, attachNarration, DEFAULT_GAP_SEC } from "./narration.mjs"
@@ -136,6 +136,8 @@ if (!title) die("缺少標題", "用 --title，或在 front matter 寫 title:")
 const updateId = val("--update")
 const sourcePushId = val("--source")
 
+// 正文裡的本機影片：站上播不出來，送出前就停下（見 images.mjs）
+{ const vids = findLocalVideos(md); if (vids.length) die(`正文裡有本機影片，簡報播不出來：${vids.join("、")}`, VIDEO_HINT_SLIDES) }
 // 正文裡的本地圖片：路徑相對於這份 .md，不是你站在哪個目錄
 const localImages = flag("--no-images") ? [] : findLocalImages(md, dirname(resolve(src)))
 // 封面與附件（1.7.0）：--cover／--attach 相對於你站的目錄；front matter 的 cover:／attach: 相對於這份 .md

@@ -62,7 +62,7 @@ curl -s "$API/<pushId>/transcript" -H "Authorization: Bearer $TOKEN" | jq -r '.d
 
 1. **不能有任何 HTML**——`<svg>`、`<figure>`、`<div>` 都會被 CLI 擋下。圖表先存成 PNG，
    用 `![說明](https://… "caption")`；圖片網址必須是 https。
-2. **本機圖片直接寫相對路徑**——`![說明](./img/a.png "caption")`，路徑相對於這份 .md。
+2. **本機圖片直接寫相對路徑**——`![說明](./img/a.png "caption")`，路徑相對於這份 .md。影片不能這樣寫（1.11.1 起會擋）：簡報頁面不播影片，先傳 YouTube（可設不公開）、頁面放網址讓讀者點過去，或用 `--attach` 掛成附件。
    mcslide（1.5.0 起）會先建草稿、把圖傳上去、再換成 https 網址；`--dry-run` 會列出抓到幾張。
    不想自動上傳就加 `--no-images`。SVG 不收，請先轉成 PNG；單張上限 9 MB。
 3. **front matter 一定要有 `title`**，封面才有東西；`seal` 兩個字（例：教材、提案），
