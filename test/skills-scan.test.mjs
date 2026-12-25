@@ -35,6 +35,10 @@ test('decideOrigin：照 SPEC §4.3 的順序，不確定的不猜', () => {
   assert.equal(decideOrigin({ ...base, gitOwner: 'other', githubUser: 'me' }), 'unknown')
   assert.equal(decideOrigin({ ...base, gitOwner: 'me' }), 'unknown')
   assert.equal(decideOrigin(base), 'unknown')
+  // 自己發的 npm 套件（package.json 的 GitHub owner＝使用者）→ 自己開發；別人的套件照樣是外掛
+  assert.equal(decideOrigin({ ...base, isLink: true, inNodeModules: true, pkgOwner: 'Me', githubUser: 'me' }), 'self')
+  assert.equal(decideOrigin({ ...base, isLink: true, inNodeModules: true, pkgOwner: 'other', githubUser: 'me' }), 'external')
+  assert.equal(decideOrigin({ ...base, isLink: true, inNodeModules: true, pkgOwner: 'me' }), 'external')
 })
 
 test('cleanDescription：疑似金鑰整段不送、路徑裡的使用者名稱拿掉、截 1,000 字', () => {

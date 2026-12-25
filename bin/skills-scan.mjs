@@ -55,11 +55,16 @@ export function pluginDirName(dir) {
 
 /**
  * §4.3「自己開發」判定，照順序第一條中的就是；不確定的不猜。
- * @param {{ isLink:boolean, real:string, inNodeModules:boolean, inPlugins:boolean, gitOwner:string|null, githubUser:string|null }} f
+ * 例外：捷徑指到 npm 套件，而套件 package.json 寫的 GitHub owner＝使用者 → 自己開發
+ * （自己發的套件，例如 mcpost 的 /mc 指令）。package.json 的 repository 是發布者自己寫的、
+ * 沒有驗證，所以只影響分類標籤，網站上可以改。
+ * @param {{ isLink:boolean, real:string, inNodeModules:boolean, inPlugins:boolean, gitOwner:string|null, pkgOwner?:string|null, githubUser:string|null }} f
  */
 export function decideOrigin(f) {
   const me = f.githubUser ? f.githubUser.toLowerCase() : null
   const owner = f.gitOwner ? f.gitOwner.toLowerCase() : null
+  const pkgOwner = f.pkgOwner ? f.pkgOwner.toLowerCase() : null
+  if (f.inNodeModules && pkgOwner && me && pkgOwner === me) return 'self'
   if (f.isLink && (f.inNodeModules || f.inPlugins)) return 'external'
   if (owner && me && owner === me) return 'self'
   if (f.isLink && owner && me && owner !== me) return 'external'
@@ -153,14 +158,15 @@ export function collectSkills({ home = homedir(), cwd = process.cwd(), project =
       const inPlugins = real.startsWith(pluginsRoot + sep)
       const git = inNodeModules ? null : gitInfo(statSync(real).isDirectory() ? real : dirname(real))
       const pkg = inNodeModules ? npmPackageOf(real) : null
-      const origin = decideOrigin({ isLink, real, inNodeModules, inPlugins, gitOwner: git?.owner || null, githubUser })
+      const pkgRepo = pkg ? repoFromPackage(pkg) : null
+      const origin = decideOrigin({ isLink, real, inNodeModules, inPlugins, gitOwner: git?.owner || null, pkgOwner: pkgRepo ? pkgRepo.split('/')[0] : null, githubUser })
       let locationLabel = tilde(dir, home)
       if (inNodeModules && pkg?.name) locationLabel = `npm:${pkg.name}`
       else if (inPlugins) locationLabel = 'plugin'
       else if (isLink) locationLabel = git?.repo ? `repo:${git.repo}` : '捷徑'
       push({
         agent, scope: 'personal', origin, locationLabel,
-        repo: (pkg && repoFromPackage(pkg)) || git?.repo || null,
+        repo: pkgRepo || git?.repo || null,
       }, { name: s.fm.name || n, description: s.fm.description, hash: s.hash })
     }
   }
