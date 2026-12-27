@@ -19,7 +19,7 @@ const BIN = join(ROOT, 'bin', 'mcpost.mjs')
 const NAMES = ['mcway', 'mcdetail', 'mcview', 'mctool', 'mcfile', 'mcskill', 'mcidea', 'mcwatch', 'mcvideo', 'mchelp']
 
 test('call：白名單只有唯讀查詢與 collect_skill；發布、建立、改封面都不能從這裡呼叫', async () => {
-  for (const t of ['search_notes', 'read_note', 'list_my_notes', 'list_my_ideas', 'search_skills', 'search_entities', 'get_skill', 'get_method', 'get_transcript', 'grow_idea', 'collect_skill', 'save_idea']) assert.ok(CALL_ALLOWED.includes(t), t)
+  for (const t of ['search_notes', 'read_note', 'list_my_notes', 'list_my_ideas', 'list_my_collections', 'search_collection', 'search_skills', 'search_entities', 'get_skill', 'get_method', 'get_transcript', 'grow_idea', 'collect_skill', 'save_idea']) assert.ok(CALL_ALLOWED.includes(t), t)
   for (const t of ['publish_note', 'create_note', 'update_note', 'set_cover', 'set_cover_design', 'generate_cover', 'nope']) {
     await assert.rejects(() => callMcpTool({ tool: t, token: 'x', apiBase: 'http://x', fetchImpl: () => { throw new Error('不該送出請求') } }), (e) => e.code === 'NOT_ALLOWED', t)
   }
