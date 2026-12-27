@@ -33,7 +33,7 @@ description: 把自己在 MakeClass 一篇已發布的公開文章，做成 30�
 ## 第二步：挑文章、看能不能做
 
 - 使用者給網址（`makeclass.me/learn/<id>`）就拿 `<id>`；只給關鍵字就用 `list_my_notes` 或 `search_notes` 找，列出來讓他挑。
-- 呼叫 `get_video_assets`，只帶 `{"pushId":"<id>"}`。回來的是：能不能做（不能就有 `error`）、`article.text` 文章全文、`images` 能用的圖、`brandDefault` 左上角預設（頻道頭像）、`existingVideos` 這篇已有的草稿。
+- 呼叫 `get_video_assets`，只帶 `{"pushId":"<id>"}`。回來的是：能不能做（不能就有 `error`）、`article.text` 文章全文、`images` 能用的圖、`brandDefault` 左上角預設（MakeClass Logo）、`plan` 你的方案能用哪些選項（Logo／聲音／背景音樂）、`existingVideos` 這篇已有的草稿。
 - 回 `error`（訂閱限定、付費、私人、記錄、還沒發布、太短）→ **照錯誤訊息告訴使用者，停下來**。不要建議他把文章改成公開來做影片。
 - `existingVideos` 有東西 → 先問使用者要改舊的（之後帶 `videoId`）還是做一支新的。
 
@@ -44,7 +44,7 @@ description: 把自己在 MakeClass 一篇已發布的公開文章，做成 30�
 ```json
 {
   "title": "片尾顯示的標題（預設文章標題）",
-  "brand": { "kind": "avatar", "image": "img/avatar.jpg", "name": "頻道名稱" },
+  "brand": { "kind": "makeclass" },
   "shots": [
     { "text": "這一鏡念的話", "caption": "畫面大字\n可以換行", "visual": { "kind": "card" } },
     { "text": "…", "caption": "…", "visual": { "kind": "cover" } },
@@ -62,7 +62,9 @@ description: 把自己在 MakeClass 一篇已發布的公開文章，做成 30�
 | 第一鏡用 `card`，一開口就講重點 | 社群縮圖是第一格，不要「大家好」「今天要來」 |
 | `cover` 用文章封面；`image` 的 `ref` 只能是 `images` 裡的鍵 | 不能用別的圖、不能自己生圖 |
 | `text` 是口語，給耳朵聽 | 短句、一句一個意思；英文縮寫照文章寫法 |
-| 左上角 `brand` | 預設照 `brandDefault`（頭像＋頻道名）；使用者要放 Logo 就請他給本機圖檔，`{"kind":"logo"}`；不要就 `{"kind":"none"}` |
+| 左上角 `brand` | 預設 `{"kind":"makeclass"}`（MakeClass 標準 Logo＝MakeClass 出品）。**先看 `get_video_assets` 回的 `plan`**：`plan.brands` 有 `avatar`／`logo`／`none` 才能換——頻道大頭貼用 `channelAvatar`、自己的 Logo 請他給本機圖檔 `{"kind":"logo","image":"…"}`、不放用 `{"kind":"none"}`。免費方案要換就告訴他「這是付費方案的功能」，不要照做 |
+| 背景音樂 `mix` | 預設用 MakeClass 輕快萬用曲（不用寫）。`plan.bgmOff` 是 true 才能問他要不要關（`"mix": { "bgm": false }`） |
+| 聲音 | 免費方案只有專業配音；`plan.voices` 有 `mine` 才提「用自己的聲音」 |
 
 **寫好先整份給使用者看**（每鏡一行：版型、畫面大字、念的話，最後附總字數），問：「這樣可以嗎？」
 **使用者說好才存。** 要改哪裡照他說的改，再給他看一次。
