@@ -119,7 +119,7 @@ mcpost skills scan --with-usage # 上傳時附「近 90 天用在幾個對話」
 - 計數器掛在 Claude Code（`~/.claude/settings.json`）和 Codex（`~/.codex/config.toml`）的 PostToolUse＋UserPromptSubmit
 - 只記時間、Skill 名稱、專案資料夾名稱、對話 id，存在 `~/.claude/skill-usage.jsonl`、`~/.codex/skill-usage.jsonl`；**不記你打的內容**，出錯也不會擋到對話
 - 次數預設不上傳，加 `--with-usage` 才附。同一個對話用好幾次只算一次
-- 計數器開之前的次數從對話紀錄回推（Claude Code 預設只留 30 天），網站上標「估計」
+- 計數器開之前的次數從對話紀錄回推（Claude Code 預設只留 30 天），網站上標「估計」；計數器記滿 90 天的 Agent 不標
 
 ## 版本與更新
 

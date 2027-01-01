@@ -289,16 +289,15 @@ const keysOf = (name) => {
 
 /**
  * 合併計數器紀錄與回推：回推只補「計數器開始之前」那段（各 Agent 分開算）。
- * 回傳 { counts: Map<agent\0key, 對話數>, estimatedAgents:Set, trackedAgents:Set }
+ * trackerStart：各 Agent 計數器紀錄檔最早一筆（ms）；沒給就用這 90 天內最早一筆。
+ * 回傳 { counts: Map<agent\0key, 對話數>, cutoff: { agent: 計數器從何時開始記 } }
  */
-export function mergeUsage(tracked, estimated) {
-  const trackedSince = {}
-  for (const e of tracked) trackedSince[e.agent] = Math.min(trackedSince[e.agent] ?? Infinity, e.ts)
-  const events = [...tracked, ...estimated.filter((e) => !(e.ts >= (trackedSince[e.agent] ?? Infinity)))]
+export function mergeUsage(tracked, estimated, trackerStart = {}) {
+  const cutoff = { ...trackerStart }
+  for (const e of tracked) cutoff[e.agent] = Math.min(cutoff[e.agent] ?? Infinity, e.ts)
+  const events = [...tracked, ...estimated.filter((e) => !(e.ts >= (cutoff[e.agent] ?? Infinity)))]
   const sessions = new Map()
-  const estimatedAgents = new Set(), trackedAgents = new Set()
   for (const e of events) {
-    ;(e.estimated ? estimatedAgents : trackedAgents).add(e.agent)
     const s = e.session || `${e.ts}`
     for (const k of keysOf(e.skill)) {
       const key = `${e.agent}\u0000${k}`
@@ -307,19 +306,29 @@ export function mergeUsage(tracked, estimated) {
     }
   }
   const counts = new Map([...sessions].map(([k, v]) => [k, v.size]))
-  return { counts, estimatedAgents, trackedAgents }
+  return { counts, cutoff }
 }
 
-/** 把次數寫進要上傳的清單（沒用過＝0）；回傳 usageSource */
-export function applyUsage(items, merged) {
+/** 有計數器或對話紀錄可以回推的 Agent；其他（other）量不到，不寫次數 */
+export const MEASURED_AGENTS = new Set(['claude-code', 'codex'])
+
+/**
+ * 把次數寫進要上傳的清單（沒用過＝0），每一項帶 usesEstimated（makeclass#1655）：
+ * 這個 Agent 的計數器在 90 天開始之前就在記＝整段都是真的記到的；否則前面那段是回推的＝估計。
+ * 回傳 usageSource：有任何一項是估計就是 estimated（舊版網站只看這個，寧可多標估計）。
+ */
+export function applyUsage(items, merged, sinceMs) {
+  let anyEstimated = false, anyTracked = false
   for (const it of items) {
+    if (!MEASURED_AGENTS.has(it.agent)) { delete it.uses90d; delete it.usesEstimated; continue }
     const n = merged.counts.get(`${it.agent}\u0000${usageKey(it.name)}`)
     it.uses90d = n ?? 0
+    it.usesEstimated = !(merged.cutoff[it.agent] <= sinceMs)
+    if (it.usesEstimated) anyEstimated = true
+    else anyTracked = true
   }
-  const agents = new Set(items.map((i) => i.agent))
-  if ([...merged.estimatedAgents].some((a) => agents.has(a))) return 'estimated'
-  if ([...merged.trackedAgents].some((a) => agents.has(a))) return 'tracked'
-  return 'estimated' // 有回推、只是一筆都沒找到：仍然是回推的結果
+  if (anyEstimated) return 'estimated'
+  return anyTracked ? 'tracked' : 'none'
 }
 
 /** scan --with-usage 用：讀計數器紀錄＋回推，回傳 { usageSource, merged, stats } */
@@ -334,7 +343,13 @@ export async function collectUsage(items, { home = homedir(), now = Date.now() }
     ...(agents.has('claude-code') ? await backfillClaude(home, sinceMs) : []),
     ...(agents.has('codex') ? await backfillCodex(home, sinceMs) : []),
   ]
-  const merged = mergeUsage(tracked, estimated)
-  const usageSource = applyUsage(items, merged)
+  const trackerStart = {}
+  for (const a of ['claude-code', 'codex']) {
+    if (!agents.has(a)) continue
+    const first = Date.parse(logStats(logFileFor(a, home)).first)
+    if (Number.isFinite(first)) trackerStart[a] = first
+  }
+  const merged = mergeUsage(tracked, estimated, trackerStart)
+  const usageSource = applyUsage(items, merged, sinceMs)
   return { usageSource, merged, stats: { tracked: tracked.length, estimated: estimated.length } }
 }
