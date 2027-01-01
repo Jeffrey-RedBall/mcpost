@@ -112,9 +112,38 @@ test('mergeUsage：以對話計；回推只補計數器開始之前；外掛名�
     { agent: 'claude-code', name: 'mcpost' }, { agent: 'claude-code', name: 'ux-copy' },
     { agent: 'codex', name: 'mcpost' }, { agent: 'codex', name: 'never' },
   ]
-  assert.equal(applyUsage(items, m), 'estimated')
+  const since = t('01')
+  assert.equal(applyUsage(items, m, since), 'estimated')
   assert.deepEqual(items.map((i) => i.uses90d), [2, 1, 1, 0])
-  assert.equal(applyUsage([{ agent: 'claude-code', name: 'mcpost' }], mergeUsage(tracked, [])), 'tracked')
+  // 計數器 12/20 才開始、90 天從 12/1 算：前面那段是回推的，全部標估計（包括 0）
+  assert.deepEqual(items.map((i) => i.usesEstimated), [true, true, true, true])
+})
+
+test('applyUsage：每一項自己標估計；計數器在 90 天開始前就在記＝真的 0，不是估計（makeclass#1655）', () => {
+  const t = (d) => Date.parse(`2026-12-${d}T00:00:00Z`)
+  const since = t('01')
+  const tracked = [{ agent: 'claude-code', skill: 'mcpost', ts: t(20), session: 'a', estimated: false }]
+  const estimated = [
+    { agent: 'claude-code', skill: 'old-one', ts: t(10), session: 'o', estimated: true }, // 計數器早就開了：回推的不算
+    { agent: 'codex', skill: 'mcvideo', ts: t(25), session: 'c', estimated: true },
+  ]
+  const m = mergeUsage(tracked, estimated, { 'claude-code': Date.parse('2026-08-01T00:00:00Z') })
+  const items = [
+    { agent: 'claude-code', name: 'mcpost' }, { agent: 'claude-code', name: 'old-one' },
+    { agent: 'codex', name: 'mcvideo' }, { agent: 'other', name: 'x', uses90d: 3 },
+  ]
+  assert.equal(applyUsage(items, m, since), 'estimated')
+  assert.deepEqual(items.map((i) => i.uses90d), [1, 0, 1, undefined])
+  assert.deepEqual(items.map((i) => i.usesEstimated), [false, false, true, undefined])
+
+  // 只有計數器記滿 90 天的 Agent：tracked
+  const only = [{ agent: 'claude-code', name: 'mcpost' }]
+  assert.equal(applyUsage(only, m, since), 'tracked')
+  // 只有量不到的 Agent：none
+  assert.equal(applyUsage([{ agent: 'other', name: 'x' }], m, since), 'none')
+  // 紀錄檔最早一筆沒給、90 天內最早一筆在中間：估計
+  const m2 = mergeUsage(tracked, [])
+  assert.equal(applyUsage([{ agent: 'claude-code', name: 'mcpost' }], m2, since), 'estimated')
 })
 
 test('collectUsage：假的家目錄，讀紀錄檔＋回推，超過 90 天與太舊的檔不算', async () => {
@@ -139,7 +168,15 @@ test('collectUsage：假的家目錄，讀紀錄檔＋回推，超過 90 天與�
   const items = [{ agent: 'claude-code', name: 'wrap-up' }, { agent: 'codex', name: 'mcvideo' }, { agent: 'codex', name: 'unused' }]
   const r = await collectUsage(items, { home, now })
   assert.equal(r.usageSource, 'estimated')
-  assert.deepEqual(items.map((i) => i.uses90d), [2, 1, 0])
+  // Claude 紀錄檔最早一筆是 2026-01-01（90 天以前）→ 計數器整段都在記：12/01 那筆回推不算、不是估計
+  assert.deepEqual(items.map((i) => i.uses90d), [1, 1, 0])
+  assert.deepEqual(items.map((i) => i.usesEstimated), [false, true, true])
+
+  // 計數器 12/31 才開始：12/01 那筆從對話紀錄回推補上（太舊的檔照樣不讀），標估計
+  writeFileSync(join(home, '.claude/skill-usage.jsonl'), JSON.stringify({ ts: '2026-12-31T00:00:00Z', skill: 'wrap-up', source: 'slash', session: 's1' }) + '\n')
+  const again = [{ agent: 'claude-code', name: 'wrap-up' }]
+  await collectUsage(again, { home, now })
+  assert.deepEqual(again.map((i) => [i.uses90d, i.usesEstimated]), [[2, true]])
 })
 
 test('flags：skills 認得 --with-usage', () => {

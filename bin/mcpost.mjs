@@ -753,7 +753,7 @@ async function cmdSkills(argv) {
   for (const it of items) (groups[`${it.agent}｜${SCOPE_LABEL[it.scope] || it.scope}`] ||= []).push(it)
   for (const [g, list] of Object.entries(groups)) {
     console.log(`  ${g}（${list.length}）`)
-    for (const it of list) console.log(`    ${it.name}　${ORIGIN_LABEL[it.origin]}　${it.locationLabel || ''}${it.repo ? `　github:${it.repo}` : ''}${it.uses90d != null ? `　${it.uses90d ? `用在 ${it.uses90d} 個對話` : '沒用過'}` : ''}`)
+    for (const it of list) console.log(`    ${it.name}　${ORIGIN_LABEL[it.origin]}　${it.locationLabel || ''}${it.repo ? `　github:${it.repo}` : ''}${it.uses90d != null ? `　${it.uses90d ? `用在 ${it.uses90d} 個對話` : '沒用過'}${it.usesEstimated ? '（估計）' : ''}` : ''}`)
   }
   console.log(`\n會上傳：名稱、描述（前 1,000 字）、位置種類、GitHub 來源、檔案指紋${args['with-usage'] ? `、近 ${USAGE_DAYS} 天用在幾個對話` : ''}。不會上傳：SKILL.md 全文、完整路徑${args['with-usage'] ? '、你在對話裡打的內容' : ''}。`)
   if (!args['with-usage']) console.log('使用次數沒有算、也不上傳；要的話加 --with-usage（先跑 mcpost skills track on 會更準）。')
