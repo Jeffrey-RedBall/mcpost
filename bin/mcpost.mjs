@@ -33,6 +33,12 @@ import { callMcpTool, parseCallArgs, CALL_ALLOWED } from './mc-call.mjs'
 import { stableSkillRoot, pointsInto } from './skill-link.mjs'
 import { fetchVideoTemplate } from './video-template.mjs'
 import { collectSkills, trackerOn, defaultDevice, SCOPE_LABEL, ORIGIN_LABEL } from './skills-scan.mjs'
+import {
+  USAGE_DAYS, claudeSettingsPath, codexConfigPath, readJson, writeWithBackup, installHookFile, hookDest, logStats,
+  claudeTrackerState, addClaudeHooks, removeClaudeHooks, codexBlock, codexTrackerOn, addCodexBlock, removeCodexBlock,
+  stableNodeBin, collectUsage,
+} from './skills-track.mjs'
+import { logFileFor } from './skill-usage-hook.mjs'
 
 const API_BASE = process.env.MAKECLASS_API_BASE
   || 'https://asia-east1-makeclass-prod.cloudfunctions.net/api'
@@ -710,7 +716,8 @@ const SCAN_FILE = join(homedir(), '.makeclass', 'skills-scan.json')
 
 async function cmdSkills(argv) {
   const [sub, ...rest] = argv
-  if (sub !== 'scan') die(`不認得的子指令：${sub || '（沒給）'}`, '用法：mcpost skills scan [--dry-run] [--yes] [--project] [--device 名稱] [--github 帳號]')
+  if (sub === 'track') return cmdSkillsTrack(rest)
+  if (sub !== 'scan') die(`不認得的子指令：${sub || '（沒給）'}`, '用法：mcpost skills scan [--with-usage] [--dry-run] [--yes] [--project] [--device 名稱] [--github 帳號]\n      mcpost skills track on|off|status')
   const args = parseArgsLoose(rest)
   const githubUser = typeof args.github === 'string' ? args.github
     : (spawnSync('git', ['config', '--global', 'github.user'], { encoding: 'utf8' }).stdout || '').trim() || null
@@ -725,6 +732,15 @@ async function cmdSkills(argv) {
     usageSource: 'none',
     items,
   }
+  // 使用次數：預設不上傳（SPEC §9 第 4 題），--with-usage 才算、才附
+  if (args['with-usage']) {
+    console.error(`算近 ${USAGE_DAYS} 天的使用次數（讀計數器紀錄＋對話紀錄，只在本機讀）…`)
+    const u = await collectUsage(items)
+    payload.usageSource = u.usageSource
+    if (u.usageSource === 'estimated') console.error('  計數器開始之前的次數是從對話紀錄回推的，網站上標「估計」。Claude Code 預設只留 30 天對話紀錄，更早的找不到。')
+  } else {
+    for (const it of items) delete it.uses90d
+  }
   // 本機留一份（網頁看不到你的電腦，這份是給你自己對照的）
   try {
     mkdirSync(dirname(SCAN_FILE), { recursive: true })
@@ -737,9 +753,10 @@ async function cmdSkills(argv) {
   for (const it of items) (groups[`${it.agent}｜${SCOPE_LABEL[it.scope] || it.scope}`] ||= []).push(it)
   for (const [g, list] of Object.entries(groups)) {
     console.log(`  ${g}（${list.length}）`)
-    for (const it of list) console.log(`    ${it.name}　${ORIGIN_LABEL[it.origin]}　${it.locationLabel || ''}${it.repo ? `　github:${it.repo}` : ''}`)
+    for (const it of list) console.log(`    ${it.name}　${ORIGIN_LABEL[it.origin]}　${it.locationLabel || ''}${it.repo ? `　github:${it.repo}` : ''}${it.uses90d != null ? `　${it.uses90d ? `用在 ${it.uses90d} 個對話` : '沒用過'}` : ''}`)
   }
-  console.log(`\n會上傳：名稱、描述（前 1,000 字）、位置種類、GitHub 來源、檔案指紋。不會上傳：SKILL.md 全文、完整路徑。`)
+  console.log(`\n會上傳：名稱、描述（前 1,000 字）、位置種類、GitHub 來源、檔案指紋${args['with-usage'] ? `、近 ${USAGE_DAYS} 天用在幾個對話` : ''}。不會上傳：SKILL.md 全文、完整路徑${args['with-usage'] ? '、你在對話裡打的內容' : ''}。`)
+  if (!args['with-usage']) console.log('使用次數沒有算、也不上傳；要的話加 --with-usage（先跑 mcpost skills track on 會更準）。')
   if (!args.project) console.log('專案資料夾裡的 Skill 沒有掃（路徑可能有客戶名）；要掃就加 --project。')
   if (!githubUser) console.log('沒有你的 GitHub 帳號，「自己開發」的都會標「不確定」——加 --github <帳號>，或到網站上自己改。')
   if (notes.secretDropped.length) console.log(`⚠️ 這幾個的描述疑似有金鑰，描述不送：${notes.secretDropped.join('、')}`)
@@ -773,6 +790,93 @@ async function cmdSkills(argv) {
   console.log(`\n✓ 已上傳 ${j.data.count} 個 Skill（裝置：${j.data.device}）`)
   if (j.data.kept) console.log(`  你在網站上手動改過的 ${j.data.kept} 個保留原本的設定`)
   console.log('  看清單：https://makeclass.me/skills')
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// skills track：計數器（MakeClass #1649，SPEC §4.5）
+// 改使用者的設定檔前先印出要加的內容、問 y/N、備份原檔；off 只拿掉 mcpost 加的。
+// ─────────────────────────────────────────────────────────────────────────
+async function cmdSkillsTrack(argv) {
+  const [action, ...rest] = argv
+  const args = parseArgsLoose(rest)
+  const home = homedir()
+  const sp = claudeSettingsPath(home), cp = codexConfigPath(home)
+  const hasClaude = existsSync(join(home, '.claude')), hasCodex = existsSync(join(home, '.codex'))
+  let settings
+  try { settings = readJson(sp) } catch (e) { die(`${sp} 不是合法的 JSON：${e.message}`, '先修好這個檔再跑；mcpost 不會去動壞掉的設定檔') }
+  const toml = existsSync(cp) ? readFileSync(cp, 'utf8') : ''
+  const st = claudeTrackerState(settings)
+  const tilde = (p) => p.replace(home, '~')
+
+  if (action === 'status' || !action) {
+    const line = (label, on, file) => {
+      const s = logStats(file)
+      console.log(`  ${label}：${on}${s.rows ? `　紀錄 ${s.rows} 筆，最早 ${s.first?.slice(0, 10)}，最後 ${s.last?.slice(0, 10)}` : '　還沒有紀錄'}（${tilde(file)}）`)
+    }
+    console.log('Skill 計數器：')
+    if (hasClaude) line('Claude Code', st.ours ? '開著' : st.other ? '開著（你自己裝的記錄掛鉤，不是 mcpost 的）' : '沒開', logFileFor('claude-code', home))
+    if (hasCodex) line('Codex', codexTrackerOn(toml) ? '開著' : '沒開', logFileFor('codex', home))
+    if (!hasClaude && !hasCodex) console.log('  這台電腦沒有 Claude Code 也沒有 Codex')
+    console.log('\n次數只存在這台電腦。要上傳到 MakeClass：mcpost skills scan --with-usage')
+    return
+  }
+
+  if (action === 'on') {
+    const nodeBin = stableNodeBin()
+    const dest = hookDest(home)
+    const plan = []
+    if (hasClaude && !st.ours && !st.other) {
+      plan.push({ file: sp, show: `在 PostToolUse（matcher: Skill）和 UserPromptSubmit 各加一個：\n      ${`node "$HOME/.makeclass/hooks/skill-usage.mjs" --agent claude-code 2>/dev/null || true`}（async，不等它跑完）`,
+        write: () => writeWithBackup(sp, JSON.stringify(addClaudeHooks(settings), null, 2) + '\n') })
+    }
+    if (hasCodex && !codexTrackerOn(toml)) {
+      const block = codexBlock(nodeBin, dest)
+      plan.push({ file: cp, show: `檔尾加這一段：\n${block.split('\n').map((l) => `      ${l}`).join('\n')}`,
+        write: () => writeWithBackup(cp, addCodexBlock(toml, block)) })
+    }
+    if (hasClaude && st.other) console.log(`Claude Code 已經有你自己裝的 Skill 記錄掛鉤（寫進 ${tilde(logFileFor('claude-code', home))}），不再重複加。`)
+    if (!plan.length) { console.log('計數器已經開著了，不用再開。看狀態：mcpost skills track status'); return }
+
+    console.log('\n要做這些事：')
+    console.log(`  1. 把計數器程式放到 ${tilde(dest)}`)
+    plan.forEach((p, i) => console.log(`  ${i + 2}. 改 ${tilde(p.file)}（改之前會先備份）\n      ${p.show}`))
+    console.log('\n計數器只記：時間、Skill 名稱、專案資料夾名稱、對話 id。不記你打的內容。出錯也不會擋到對話。')
+    if (!args.yes) {
+      const rl = createInterface({ input: process.stdin, output: process.stdout })
+      const ans = (await rl.question('\n開計數器？(y/N) ')).trim().toLowerCase()
+      rl.close()
+      if (ans !== 'y' && ans !== 'yes') { console.log('沒有改任何東西'); return }
+    }
+    try { installHookFile(home) } catch (e) { die(`計數器程式沒放成（${tilde(dest)}）：${e.message}`, '設定檔都還沒改') }
+    for (const p of plan) {
+      try {
+        const bak = p.write()
+        console.log(`✓ 已改 ${tilde(p.file)}${bak ? `（備份：${tilde(bak)}）` : ''}`)
+      } catch (e) { die(`改 ${tilde(p.file)} 失敗：${e.message}`, '前面列出已改好的檔案照樣有效；這個檔沒動') }
+    }
+    console.log('\n計數器開好了：新開的對話才會開始記（進行中的要重開）。')
+    console.log('之後跑 mcpost skills scan --with-usage，MakeClass「我的 Skill」就會顯示次數。')
+    return
+  }
+
+  if (action === 'off') {
+    let changed = 0
+    if (st.ours) {
+      const bak = writeWithBackup(sp, JSON.stringify(removeClaudeHooks(settings), null, 2) + '\n')
+      console.log(`✓ 已從 ${tilde(sp)} 拿掉 mcpost 加的掛鉤（備份：${tilde(bak)}）`); changed++
+    }
+    if (codexTrackerOn(toml)) {
+      const next = removeCodexBlock(toml)
+      if (next === toml) console.log(`⚠️ ${tilde(cp)} 裡 mcpost 那段的結尾標記不見了，沒有動它；請自己刪掉「# >>> mcpost skills track」開頭的那段`)
+      else { const bak = writeWithBackup(cp, next); console.log(`✓ 已從 ${tilde(cp)} 拿掉 mcpost 加的那段（備份：${tilde(bak)}）`); changed++ }
+    }
+    if (st.other) console.log('Claude Code 另外有你自己裝的記錄掛鉤，不是 mcpost 加的，沒有動。')
+    if (!changed) console.log('mcpost 的計數器本來就沒開。')
+    console.log('已經記下的紀錄檔留著沒刪；不要了可以自己刪。')
+    return
+  }
+
+  die(`不認得的動作：${action}`, '用法：mcpost skills track on|off|status')
 }
 
 async function cmdShot(argv) {
@@ -950,7 +1054,8 @@ mcpost — 把開發對話或觀點文直接發到 MakeClass（不需要 clone �
                                           把一頁 HTML 截成封面／插圖 PNG（樣板在套件 templates/）
   mcpost video-template [--name mcvideo-v1] [--force]
                                           下載 MakeClass Video 官方範本（逐檔驗 sha256），印出資料夾（/mcvideo 用）
-  mcpost skills scan [--dry-run] [--yes] [--project] [--device 名稱] [--github 帳號]
+  mcpost skills scan [--with-usage] [--dry-run] [--yes] [--project] [--device 名稱] [--github 帳號]
+  mcpost skills track on|off|status   記錄每個 Skill 用了幾次（只存本機）
                                           盤點這台電腦的 Claude Code／Codex Skill，確認後上傳到 MakeClass「我的 Skill」
   mcpost doctor                           檢查版本、權杖、skill 指到哪（環境不對時先跑這個）
   mcpost upgrade [--dry-run] [--force]    升級到最新版（等於 npm install -g mcpost@latest）

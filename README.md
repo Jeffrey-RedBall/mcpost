@@ -107,6 +107,20 @@ mcpost skills scan             # 列出來、問過你，才上傳到 MakeClass�
 - `--device <名稱>`：這台電腦叫什麼（預設電腦名稱）。同一台重新掃描會整份換掉
 - 本機會留一份 `~/.makeclass/skills-scan.json`
 
+### 每個 Skill 用了幾次
+
+```bash
+mcpost skills track on          # 開計數器：先列出要改的設定、按 y 才改，改之前先備份
+mcpost skills track status      # 開著沒、記了幾筆、最早一筆是哪天
+mcpost skills track off         # 只拿掉 mcpost 加的掛鉤，其他掛鉤不動
+mcpost skills scan --with-usage # 上傳時附「近 90 天用在幾個對話」
+```
+
+- 計數器掛在 Claude Code（`~/.claude/settings.json`）和 Codex（`~/.codex/config.toml`）的 PostToolUse＋UserPromptSubmit
+- 只記時間、Skill 名稱、專案資料夾名稱、對話 id，存在 `~/.claude/skill-usage.jsonl`、`~/.codex/skill-usage.jsonl`；**不記你打的內容**，出錯也不會擋到對話
+- 次數預設不上傳，加 `--with-usage` 才附。同一個對話用好幾次只算一次
+- 計數器開之前的次數從對話紀錄回推（Claude Code 預設只留 30 天），網站上標「估計」
+
 ## 版本與更新
 
 **看自己的版本**
