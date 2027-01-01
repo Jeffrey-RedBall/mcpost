@@ -796,6 +796,9 @@ async function cmdSkills(argv) {
 // skills track：計數器（MakeClass #1649，SPEC §4.5）
 // 改使用者的設定檔前先印出要加的內容、問 y/N、備份原檔；off 只拿掉 mcpost 加的。
 // ─────────────────────────────────────────────────────────────────────────
+// Codex 0.172 起新加的掛鉤要使用者本人在互動畫面核准才會執行（#29）；mcpost 不替人核准、不用 bypass 參數
+const CODEX_TRUST_HINT = 'Codex 要先核准新的掛鉤才會開始記：開一次 Codex（直接打 codex），它會請你審查新的掛鉤，按同意就好。沒核准的話 Codex 會略過計數器，一筆都不會記。'
+
 async function cmdSkillsTrack(argv) {
   const [action, ...rest] = argv
   const args = parseArgsLoose(rest)
@@ -815,7 +818,10 @@ async function cmdSkillsTrack(argv) {
     }
     console.log('Skill 計數器：')
     if (hasClaude) line('Claude Code', st.ours ? '開著' : st.other ? '開著（你自己裝的記錄掛鉤，不是 mcpost 的）' : '沒開', logFileFor('claude-code', home))
-    if (hasCodex) line('Codex', codexTrackerOn(toml) ? '開著' : '沒開', logFileFor('codex', home))
+    if (hasCodex) {
+      line('Codex', codexTrackerOn(toml) ? '開著' : '沒開', logFileFor('codex', home))
+      if (codexTrackerOn(toml) && !logStats(logFileFor('codex', home)).rows) console.log(`    ${CODEX_TRUST_HINT}`)
+    }
     if (!hasClaude && !hasCodex) console.log('  這台電腦沒有 Claude Code 也沒有 Codex')
     console.log('\n次數只存在這台電腦。要上傳到 MakeClass：mcpost skills scan --with-usage')
     return
@@ -855,6 +861,7 @@ async function cmdSkillsTrack(argv) {
       } catch (e) { die(`改 ${tilde(p.file)} 失敗：${e.message}`, '前面列出已改好的檔案照樣有效；這個檔沒動') }
     }
     console.log('\n計數器開好了：新開的對話才會開始記（進行中的要重開）。')
+    if (plan.some((p) => p.file === cp)) console.log(`⚠️ ${CODEX_TRUST_HINT}`)
     console.log('之後跑 mcpost skills scan --with-usage，MakeClass「我的 Skill」就會顯示次數。')
     return
   }
